@@ -20,6 +20,8 @@ struct S1
 int tryConstructor() throws MyError
 {
     S1 s = try S1();
+//CHECK:   ^^^ callee in 'try' does not throw
+//CHECK:   ^^^ 'S1.init' called from a 'try' clause does not throw an error, make sure the callee is marked as 'throws'
     return s.x;
 }
 
@@ -32,4 +34,6 @@ int trySubscript() throws MyError
 {
     S2 s;
     return try s[0];
+//CHECK:   ^^^ callee in 'try' does not throw
+//CHECK:   ^^^ 'operator[]' called from a 'try' clause does not throw an error, make sure the callee is marked as 'throws'
 }

@@ -7791,17 +7791,27 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
         return expr;
     }
 
-    auto funcCallee = as<FuncDecl>(callee->declRef.getDecl());
+    // The callee may be any kind of callable (a function, a constructor, or a
+    // subscript), and only a `FuncDecl` can spell `throws`, but every callable's
+    // error type is carried by its function type. Read it from there, the same
+    // way `CheckInvokeExprWithCheckedOperands` does for the reverse check, so
+    // that `try` on a callee that cannot throw is diagnosed no matter what kind
+    // of callable it is.
+    Type* calleeErrorType = nullptr;
+    if (auto funcType = as<FuncType>(callee->type))
+        calleeErrorType = funcType->getErrorType();
+
     Stmt* catchStmt = nullptr;
-    if (funcCallee)
+    if (calleeErrorType)
     {
-        if (funcCallee->errorType->equals(m_astBuilder->getBottomType()))
+        if (calleeErrorType->equals(m_astBuilder->getBottomType()))
         {
-            getSink()->diagnose(
-                Diagnostics::TryInvokeCalleeShouldThrow{.callee = funcCallee, .expr = expr});
+            getSink()->diagnose(Diagnostics::TryInvokeCalleeShouldThrow{
+                .callee = callee->declRef.getDecl(),
+                .expr = expr});
             return expr;
         }
-        catchStmt = findMatchingCatchStmt(funcCallee->errorType);
+        catchStmt = findMatchingCatchStmt(calleeErrorType);
     }
 
     if (FindOuterStmt<DeferStmt>(catchStmt))
@@ -7825,11 +7835,11 @@ Expr* SemanticsExprVisitor::visitTryExpr(TryExpr* expr)
             getSink()->diagnose(Diagnostics::UncaughtTryCallInNonThrowFunc{.expr = expr});
             return expr;
         }
-        if (funcCallee && !parentFunc->errorType->equals(funcCallee->errorType))
+        if (calleeErrorType && !parentFunc->errorType->equals(calleeErrorType))
         {
             getSink()->diagnose(Diagnostics::ErrorTypeOfCalleeIncompatibleWithCaller{
-                .calleeErrorType = funcCallee->errorType,
-                .callee = funcCallee,
+                .calleeErrorType = calleeErrorType,
+                .callee = callee->declRef.getDecl(),
                 .callerErrorType = parentFunc->errorType,
                 .expr = expr});
             return expr;
